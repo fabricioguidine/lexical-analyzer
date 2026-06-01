@@ -1,116 +1,31 @@
-<div align="center">
+# lexical-analyzer
 
-<img src=".github/assets/banner.svg" alt="lexical-analyzer" width="100%">
+A hand-written, educational lexical analyzer. Token categories are not hard-coded: you define named tags as regular expressions, the engine compiles each one into a non-deterministic finite automaton (NFA), and the tokenizer scans input choosing the longest match, breaking ties by definition order.
 
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE) [![Python](https://img.shields.io/badge/python-3.10%2B-blue.svg)](https://www.python.org/) [![CI](https://github.com/fabricioguidine/lexical-analyzer/actions/workflows/ci.yml/badge.svg)](https://github.com/fabricioguidine/lexical-analyzer/actions/workflows/ci.yml) [![Platform](https://img.shields.io/badge/platform-linux%20%7C%20macOS%20%7C%20windows-lightgrey.svg)](https://github.com/fabricioguidine/lexical-analyzer/actions/workflows/ci.yml)
+[![CI](https://github.com/fabricioguidine/lexical-analyzer/actions/workflows/ci.yml/badge.svg)](https://github.com/fabricioguidine/lexical-analyzer/actions/workflows/ci.yml) [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE) [![Python](https://img.shields.io/badge/python-3.10%2B-blue.svg)](https://www.python.org/)
 
-</div>
-
-> Configurable lexer that compiles regular expressions in reverse Polish notation to finite automata and tokenizes input by longest match.
-
-`lexical-analyzer` is a hand-written, educational lexical analyzer. Token categories are not hard-coded: you define named **tags** as regular expressions, the engine compiles each one into a non-deterministic finite automaton (NFA), and the tokenizer scans input choosing the longest match, breaking ties by definition order. It runs as an interactive command interpreter and reports errors for characters it cannot tokenize and for malformed tag definitions.
-
-## Table of Contents
-
-- [Features](#features)
-- [How it works](#how-it-works)
-- [Token classes](#token-classes)
-- [Requirements](#requirements)
-- [Usage](#usage)
-- [Project structure](#project-structure)
-- [License](#license)
+The analyzer runs as an interactive command interpreter. It reports errors for characters it cannot tokenize and for malformed tag definitions.
 
 ## Features
 
-- User-defined token categories declared as `NAME: EXPRESSION` tag definitions.
-- Regular expressions written in **reverse Polish notation** with union (`+`), concatenation (`.`) and Kleene star (`*`) operators.
-- Each tag is compiled to an NFA via Thompson-style construction (single character, empty string, union, concatenation, star).
-- Longest-match tokenization with definition-order priority on ties.
-- Escape sequences (`\n`, `\\`, `\*`, `\.`, `\+`, `\l` for the empty string) and the wildcard `.` transition.
-- Error reporting for untokenizable characters and for invalid or duplicate tag definitions.
-- Inspection commands: list tag definitions and dump the formal definition of each automaton.
-- Load and save tag sets from files; redirect tokenizer output to a file.
-- Overlap detection that warns when two tag definitions can match the same strings.
-- Zero runtime dependencies (Python standard library only).
-
-## How it works
-
-A regular expression for a tag is parsed left to right as RPN: characters and `\l` push automata onto a stack, while operators pop operands and push the combined automaton. The resulting NFA is matched against the input using epsilon-closure simulation, returning the end position of the longest accepting prefix. The tokenizer repeats this across all tags at each position.
-
-```mermaid
-flowchart LR
-    A[Input text] --> B[Tokenizer loop at position pos]
-    B --> C{Try every tag's NFA at pos}
-    C --> D[Pick longest match]
-    D --> E{Tie on length?}
-    E -- yes --> F[Prefer earlier-defined tag]
-    E -- no --> G[Keep longest]
-    F --> H[Emit tag name; advance pos]
-    G --> H
-    H --> B
-    C -- no match --> I[Report error: cannot tokenize character]
-    B -- pos = end of text --> J[Space-separated token names]
-```
-
-Each tag expression is compiled from RPN into an NFA before tokenization begins:
-
-```mermaid
-flowchart LR
-    R[RPN expression] --> S[Scan symbols left to right]
-    S --> T{Symbol type}
-    T -- character / \l --> U[Push single-char or empty-string NFA]
-    T -- '+' union --> V[Pop 2, push union NFA]
-    T -- '.' concat --> W[Pop 2, push concatenation NFA]
-    T -- '*' star --> X[Pop 1, push Kleene-star NFA]
-    U --> S
-    V --> S
-    W --> S
-    X --> S
-    S -- end --> Y[Single NFA on stack = compiled tag]
-```
-
-NFA matching simulates the automaton with epsilon-closures, tracking the last accepting position:
-
-```mermaid
-stateDiagram-v2
-    [*] --> Closure: epsilon-closure of start state
-    Closure --> Accepting: any state is final (record pos)
-    Closure --> Step: read next symbol
-    Step --> Closure: transitions on symbol or wildcard '.'
-    Step --> Done: no outgoing transition
-    Accepting --> Step: read next symbol
-    Done --> [*]: return longest accepting position
-```
-
-## Token classes
-
-The lexer does not ship with a fixed token vocabulary. Token categories are the **tags** you define; the analyzer recognizes a token whenever some tag's compiled automaton matches. The table below lists the building blocks the regex engine understands and the kinds of token categories you can express with them.
-
-| Element | Syntax | Meaning |
-| --- | --- | --- |
-| Literal character | any printable ASCII (32-126) | Matches that exact character |
-| Wildcard | `.` as a transition symbol | Matches any single character |
-| Empty string (lambda) | `\l` | Matches the empty string |
-| Escape sequence | `\n` `\\` `\*` `\.` `\+` | Literal newline, backslash, `*`, `.`, `+` |
-| Union | `e1 e2 +` | Matches `e1` or `e2` |
-| Concatenation | `e1 e2 .` | Matches `e1` followed by `e2` |
-| Kleene star | `e *` | Matches zero or more repetitions of `e` |
-| Tag definition | `NAME: EXPRESSION` | Names a token class built from the above |
-
-A tag definition requires no space before the colon and exactly one space after it, and names must be unique. For example, the following define common categories:
-
-| Example tag | RPN expression | Recognizes |
-| --- | --- | --- |
-| `EQUALS` | `=` | A single `=` |
-| `EQ` | `= = .` | The two-character operator `==` |
-| `DIGIT` | `0 1 +` | A single `0` or `1` |
-| `BINARY` | `0 1 + *` | Any string of `0` and `1`, including empty |
+- **User-defined token categories** declared as `NAME: EXPRESSION` tag definitions.
+- **Reverse Polish notation regexes** with union (`+`), concatenation (`.`) and Kleene star (`*`) operators.
+- **Thompson-style NFA construction**: each tag is compiled from single-character, empty-string, union, concatenation and star fragments.
+- **Longest-match tokenization** with definition-order priority on ties.
+- **Escape sequences** (`\n`, `\\`, `\*`, `\.`, `\+`, and `\l` for the empty string) plus the wildcard `.` transition.
+- **Error reporting** for untokenizable characters and for invalid or duplicate tag definitions.
+- **Inspection commands** to list tag definitions and dump the formal definition of each automaton.
+- **File I/O** to load and save tag sets and to redirect tokenizer output to a file.
+- **Overlap detection** that warns when two tag definitions can match the same strings.
+- **Zero runtime dependencies** (Python standard library only).
 
 ## Requirements
 
 - Python 3.10 or newer.
-- No external runtime dependencies (standard library only).
-- Optional development tooling (pytest, pytest-cov, ruff, mypy) is installable via the `dev` extra.
+- No external runtime dependencies.
+- Optional development tooling (pytest, pytest-cov, ruff, mypy) installs via the `dev` extra.
+
+## Installation
 
 ```powershell
 python -m pip install -e ".[dev]"
@@ -152,6 +67,48 @@ You can also pipe a script of commands into the driver:
 Get-Content commands.txt | python main.py
 ```
 
+## How it works
+
+A tag expression is parsed left to right as RPN: characters and `\l` push automata onto a stack, while operators pop operands and push the combined automaton. Each NFA is then matched against the input via epsilon-closure simulation, returning the end of the longest accepting prefix. The tokenizer repeats this across every tag at each position.
+
+```mermaid
+flowchart LR
+    A[Source text] --> B[Scanner: try every tag's NFA at pos]
+    B --> C[Pick longest match]
+    C --> D{Tie on length?}
+    D -- yes --> E[Prefer earlier-defined tag]
+    D -- no --> F[Keep longest]
+    E --> G[Emit tag name; advance pos]
+    F --> G
+    G --> B
+    B -- no match --> H[Error: cannot tokenize character]
+    B -- end of text --> I[Space-separated token names]
+```
+
+## Token classes
+
+The lexer does not ship with a fixed token vocabulary. Token categories are the tags you define; the analyzer recognizes a token whenever some tag's compiled automaton matches. The table below lists the building blocks the regex engine understands.
+
+| Element | Syntax | Meaning |
+| --- | --- | --- |
+| Literal character | any printable ASCII (32-126) | Matches that exact character |
+| Wildcard | `.` as a transition symbol | Matches any single character |
+| Empty string (lambda) | `\l` | Matches the empty string |
+| Escape sequence | `\n` `\\` `\*` `\.` `\+` | Literal newline, backslash, `*`, `.`, `+` |
+| Union | `e1 e2 +` | Matches `e1` or `e2` |
+| Concatenation | `e1 e2 .` | Matches `e1` followed by `e2` |
+| Kleene star | `e *` | Matches zero or more repetitions of `e` |
+| Tag definition | `NAME: EXPRESSION` | Names a token class built from the above |
+
+A tag definition requires no space before the colon and exactly one space after it, and names must be unique. For example:
+
+| Example tag | RPN expression | Recognizes |
+| --- | --- | --- |
+| `EQUALS` | `=` | A single `=` |
+| `EQ` | `= = .` | The two-character operator `==` |
+| `DIGIT` | `0 1 +` | A single `0` or `1` |
+| `BINARY` | `0 1 + *` | Any string of `0` and `1`, including empty |
+
 ## Project structure
 
 ```text
@@ -172,6 +129,14 @@ lexical-analyzer/
 ├── pyproject.toml                  # Packaging, ruff, mypy, pytest/coverage config
 ├── Makefile                        # run / test / install / format / lint helpers
 └── requirements.txt
+```
+
+## Testing
+
+The test suite uses pytest with coverage configured in `pyproject.toml`:
+
+```powershell
+pytest
 ```
 
 ## License
