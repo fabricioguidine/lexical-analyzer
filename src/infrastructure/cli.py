@@ -4,6 +4,8 @@ Command-line interface for the lexical analyzer.
 Authors: Fabrício de Sousa Guidine, Débora Izabel Duarte, Guilherme, Juarez
 """
 
+import sys
+
 from ..application.command_handler import CommandHandler
 
 
@@ -150,8 +152,21 @@ class CLI:
             print(f"[ERROR] Invalid tag definition: {line}")
 
 
+def _force_utf8_io() -> None:
+    """Force UTF-8 on stdio so input/output is consistent across platforms.
+
+    Windows consoles default to a legacy code page (e.g. cp1252), which can
+    mangle or fail on the printable-ASCII alphabet and on redirected I/O.
+    """
+    for stream in (sys.stdin, sys.stdout, sys.stderr):
+        reconfigure = getattr(stream, "reconfigure", None)
+        if reconfigure is not None:
+            reconfigure(encoding="utf-8")
+
+
 def main():
     """Main entry point."""
+    _force_utf8_io()
     cli = CLI()
     cli.run()
 

@@ -1,3 +1,9 @@
-# Requirements for Lexical Analyzer
-# No external dependencies required - uses only Python standard library
-
+# Runtime requirements for the Lexical Analyzer.
+#
+# There are NONE: the analyzer uses only the Python standard library.
+# For development tooling (pytest, coverage, ruff, mypy) install the dev
+# dependencies instead:
+#
+#     python -m pip install -r requirements-dev.txt
+#   or
+#     python -m pip install -e ".[dev]"

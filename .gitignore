@@ -41,6 +41,7 @@ Thumbs.db
 *.log
 *.txt
 !requirements.txt
+!requirements-dev.txt
 
 # Test & coverage artifacts
 .pytest_cache/

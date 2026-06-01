@@ -17,6 +17,8 @@
 - [Token classes](#token-classes)
 - [Requirements](#requirements)
 - [Usage](#usage)
+- [Testing](#testing)
+- [Cross-platform support](#cross-platform-support)
 - [Project structure](#project-structure)
 - [License](#license)
 
@@ -112,13 +114,33 @@ A tag definition requires no space before the colon and exactly one space after 
 - No external runtime dependencies (standard library only).
 - Optional development tooling (pytest, pytest-cov, ruff, mypy) is installable via the `dev` extra.
 
+Linux / macOS:
+
+```bash
+python -m pip install -e ".[dev]"
+# or, with the pinned dev file:
+python -m pip install -r requirements-dev.txt
+```
+
+Windows (PowerShell):
+
 ```powershell
 python -m pip install -e ".[dev]"
+# or:
+python -m pip install -r requirements-dev.txt
 ```
 
 ## Usage
 
 The driver is an interactive command interpreter. Start it from the repository root:
+
+Linux / macOS:
+
+```bash
+python main.py
+```
+
+Windows (PowerShell):
 
 ```powershell
 python main.py
@@ -148,9 +170,61 @@ Example session that loads tag definitions and tokenizes an input file:
 
 You can also pipe a script of commands into the driver:
 
+Linux / macOS:
+
+```bash
+python main.py < commands.txt
+```
+
+Windows (PowerShell):
+
 ```powershell
 Get-Content commands.txt | python main.py
 ```
+
+## Testing
+
+The suite runs under `pytest` (configured in `pyproject.toml`, `testpaths = test`).
+It includes unit tests for the automaton, regex parser, tags, lexer and command
+handler, plus an **end-to-end** suite (`test/test_e2e.py`) that feeds real
+source snippets through the full *define -> compile -> tokenize* pipeline and
+asserts exact token streams (identifiers, integers, multi-character operators,
+quoted strings, line comments, whitespace runs, escaped metacharacters, the
+wildcard transition, lambda, unknown characters, save/load round-trips and
+UTF-8 file input).
+
+Linux / macOS:
+
+```bash
+python -m pytest                 # full suite with coverage
+python -m pytest test/test_e2e.py -v   # just the end-to-end suite
+```
+
+Windows (PowerShell):
+
+```powershell
+python -m pytest
+python -m pytest test/test_e2e.py -v
+```
+
+Or via the Makefile (Git Bash / WSL on Windows): `make test`, `make lint`,
+`make format`, `make typecheck`.
+
+## Cross-platform support
+
+The analyzer runs identically on Linux, macOS and Windows:
+
+- All file reads/writes use an explicit `encoding="utf-8"`, and the CLI
+  reconfigures `stdin`/`stdout`/`stderr` to UTF-8, so input and redirected
+  output are not affected by a legacy Windows console code page.
+- No hardcoded path separators; paths are passed straight to `open`.
+- `.gitattributes` pins line endings to LF in the repository and working tree
+  on every platform, so formatting checks and test fixtures behave the same.
+- CI exercises the suite on `ubuntu-latest`, `macos-latest` and
+  `windows-latest` across Python 3.11, 3.12 and 3.13.
+
+See [ARCHITECTURE.md](ARCHITECTURE.md) for the token grammar and component
+layout.
 
 ## Project structure
 

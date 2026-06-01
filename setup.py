@@ -12,7 +12,7 @@ setup(
     description="A lexical analyzer for tokenizing input using user-defined tags with regular expressions",
     author="Fabrício de Sousa Guidine, Débora Izabel Duarte, Guilherme, Juarez",
     packages=find_packages(),
-    python_requires=">=3.8",
+    python_requires=">=3.10",
     entry_points={
         "console_scripts": [
             "lexer=src.infrastructure.cli:main",

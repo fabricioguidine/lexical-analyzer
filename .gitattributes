@@ -1,0 +1,24 @@
+# Normalize line endings: keep LF in the repository and in working trees on
+# all platforms so tooling (ruff format, pytest fixtures) behaves identically.
+* text=auto eol=lf
+
+# Explicit source/text types
+*.py    text eol=lf
+*.toml  text eol=lf
+*.cfg   text eol=lf
+*.ini   text eol=lf
+*.txt   text eol=lf
+*.md    text eol=lf
+*.yml   text eol=lf
+*.yaml  text eol=lf
+*.svg   text eol=lf
+*.editorconfig text eol=lf
+Makefile text eol=lf
+
+# Binary files: never normalize, never diff as text
+*.pdf   binary
+*.png   binary
+*.jpg   binary
+*.jpeg  binary
+*.gif   binary
+*.ico   binary
