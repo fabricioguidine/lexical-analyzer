@@ -1,331 +1,182 @@
-# Lexical Analyzer
+<div align="center">
 
+<img src=".github/assets/banner.svg" alt="lexical-analyzer" width="100%">
+
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+[![Python](https://img.shields.io/badge/python-3.10%2B-blue.svg)](https://www.python.org/)
 [![CI](https://github.com/fabricioguidine/lexical-analyzer/actions/workflows/ci.yml/badge.svg)](https://github.com/fabricioguidine/lexical-analyzer/actions/workflows/ci.yml)
-[![Python Version](https://img.shields.io/badge/python-3.10%20%7C%203.11%20%7C%203.12-blue.svg)](https://www.python.org/downloads/)
-[![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
-[![Code style: ruff](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/astral-sh/ruff/main/assets/badge/v2.json)](https://github.com/astral-sh/ruff)
-[![Type checked: mypy](https://img.shields.io/badge/types-mypy-blue.svg)](https://mypy-lang.org/)
-![Status](https://img.shields.io/badge/status-stable-success.svg)
+[![Platform](https://img.shields.io/badge/platform-linux%20%7C%20macOS%20%7C%20windows-lightgrey.svg)](https://github.com/fabricioguidine/lexical-analyzer/actions/workflows/ci.yml)
 
-A lexical analyzer implementation that divides input strings into sequences of subwords (tokens) based on user-defined tags specified using regular expressions in reverse Polish notation.
+</div>
 
-## 📋 Table of Contents
+> Configurable lexer that compiles regular expressions in reverse Polish notation to finite automata and tokenizes input by longest match.
 
-- [Overview](#overview)
+`lexical-analyzer` is a hand-written, educational lexical analyzer. Token categories are not hard-coded: you define named **tags** as regular expressions, the engine compiles each one into a non-deterministic finite automaton (NFA), and the tokenizer scans input choosing the longest match, breaking ties by definition order. It runs as an interactive command interpreter and reports errors for characters it cannot tokenize and for malformed tag definitions.
+
+## Table of Contents
+
 - [Features](#features)
-- [Architecture](#architecture)
-- [Installation](#installation)
+- [How it works](#how-it-works)
+- [Token classes](#token-classes)
+- [Requirements](#requirements)
 - [Usage](#usage)
-- [Regular Expression Syntax](#regular-expression-syntax)
-- [Testing](#testing)
-- [Project Structure](#project-structure)
-- [Error Handling](#error-handling)
-- [Algorithm Details](#algorithm-details)
-- [Documentation](#documentation)
-- [Contributors](#contributors)
+- [Project structure](#project-structure)
 - [License](#license)
 
-## 🎯 Overview
+## Features
 
-This project implements a lexical analyzer (lexer) that tokenizes input text according to user-defined tags. Each tag is specified using a regular expression in reverse Polish notation (RPN), and the system builds finite automata to recognize patterns defined by these expressions.
+- User-defined token categories declared as `NAME: EXPRESSION` tag definitions.
+- Regular expressions written in **reverse Polish notation** with union (`+`), concatenation (`.`) and Kleene star (`*`) operators.
+- Each tag is compiled to an NFA via Thompson-style construction (single character, empty string, union, concatenation, star).
+- Longest-match tokenization with definition-order priority on ties.
+- Escape sequences (`\n`, `\\`, `\*`, `\.`, `\+`, `\l` for the empty string) and the wildcard `.` transition.
+- Error reporting for untokenizable characters and for invalid or duplicate tag definitions.
+- Inspection commands: list tag definitions and dump the formal definition of each automaton.
+- Load and save tag sets from files; redirect tokenizer output to a file.
+- Overlap detection that warns when two tag definitions can match the same strings.
+- Zero runtime dependencies (Python standard library only).
 
-The analyzer uses a **longest match strategy** with priority resolution, ensuring accurate tokenization even when multiple tags could match the same input.
+## How it works
 
-## ✨ Features
+A regular expression for a tag is parsed left to right as RPN: characters and `\l` push automata onto a stack, while operators pop operands and push the combined automaton. The resulting NFA is matched against the input using epsilon-closure simulation, returning the end position of the longest accepting prefix. The tokenizer repeats this across all tags at each position.
 
-- **🔍 Regular Expression Parsing**: Supports regular expressions in reverse Polish notation with union (`+`), concatenation (`.`), and Kleene star (`*`) operators
-- **🤖 Finite Automata Construction**: Automatically builds non-deterministic finite automata (NFA) from regular expressions
-- **📏 Longest Match Strategy**: Prioritizes the longest matching prefix when multiple tags could match
-- **⚖️ Priority Resolution**: When multiple tags match the same length, uses the order of definition as a tiebreaker
-- **💻 Interactive Command Interface**: Full-featured CLI with commands for tag management, file processing, and automata inspection
-- **⚠️ Overlap Detection**: Warns users when tag definitions overlap
-- **🏗️ Clean Architecture**: Modular design with separation of concerns (domain, application, infrastructure layers)
-
-## 🏛️ Architecture
-
-The project follows **Clean Architecture** principles with three distinct layers, ensuring separation of concerns and maintainability:
-
-```
-                    Infrastructure
-                        ┌─────┐
-                        │ CLI │
-                        └──┬──┘
-                           │
-                      Application
-        ┌──────────────────┴──────────────────┐
-        │                                     │
-┌───────▼─────────┐                  ┌────────▼───────┐
-│ LexicalAnalyzer │                  │ CommandHandler │
-└───────┬─────────┘                  └────────┬───────┘
-        │                                     │
-        └─────────────────┬───────────────────┘
-                          │
-                        Domain
-        ┌─────────────────┼───────────────────┐
-        │                 │                   │
-     ┌──▼──┐        ┌─────▼───────┐      ┌────▼──────┐
-     │ Tag │        │ RegexParser │      │ Automaton │
-     └─────┘        └─────────────┘      └───────────┘
+```mermaid
+flowchart LR
+    A[Input text] --> B[Tokenizer loop at position pos]
+    B --> C{Try every tag's NFA at pos}
+    C --> D[Pick longest match]
+    D --> E{Tie on length?}
+    E -- yes --> F[Prefer earlier-defined tag]
+    E -- no --> G[Keep longest]
+    F --> H[Emit tag name; advance pos]
+    G --> H
+    H --> B
+    C -- no match --> I[Report error: cannot tokenize character]
+    B -- pos = end of text --> J[Space-separated token names]
 ```
 
-### Layer Responsibilities
+Each tag expression is compiled from RPN into an NFA before tokenization begins:
 
-#### **Domain Layer** (`src/domain/`)
-Contains the core business logic and domain entities:
-- **`FiniteAutomaton`**: NFA implementation for pattern matching with epsilon transitions
-- **`RegexParser`**: Parses RPN regular expressions and constructs automata using Thompson's construction
-- **`Tag`**: Represents a tag definition with its associated automaton and matching logic
+```mermaid
+flowchart LR
+    R[RPN expression] --> S[Scan symbols left to right]
+    S --> T{Symbol type}
+    T -- character / \l --> U[Push single-char or empty-string NFA]
+    T -- '+' union --> V[Pop 2, push union NFA]
+    T -- '.' concat --> W[Pop 2, push concatenation NFA]
+    T -- '*' star --> X[Pop 1, push Kleene-star NFA]
+    U --> S
+    V --> S
+    W --> S
+    X --> S
+    S -- end --> Y[Single NFA on stack = compiled tag]
+```
 
-#### **Application Layer** (`src/application/`)
-Contains use cases and application-specific logic:
-- **`LexicalAnalyzer`**: Main tokenization engine implementing longest match strategy and priority resolution
-- **`CommandHandler`**: Processes commands, manages tag definitions, and handles file operations
+NFA matching simulates the automaton with epsilon-closures, tracking the last accepting position:
 
-#### **Infrastructure Layer** (`src/infrastructure/`)
-Handles external interfaces and I/O:
-- **`CLI`**: Interactive command-line interface for user interaction
+```mermaid
+stateDiagram-v2
+    [*] --> Closure: epsilon-closure of start state
+    Closure --> Accepting: any state is final (record pos)
+    Closure --> Step: read next symbol
+    Step --> Closure: transitions on symbol or wildcard '.'
+    Step --> Done: no outgoing transition
+    Accepting --> Step: read next symbol
+    Done --> [*]: return longest accepting position
+```
 
-### Data Flow
+## Token classes
 
-1. **Tag Definition**: User defines tags → `TagDefinitionParser` → `Tag` → `RegexParser` → `FiniteAutomaton`
-2. **Tokenization**: Input text → `LexicalAnalyzer` → matches against all `Tag` automata → returns token sequence
-3. **Command Processing**: User command → `CLI` → `CommandHandler` → appropriate use case → result
+The lexer does not ship with a fixed token vocabulary. Token categories are the **tags** you define; the analyzer recognizes a token whenever some tag's compiled automaton matches. The table below lists the building blocks the regex engine understands and the kinds of token categories you can express with them.
 
-## 📦 Installation
+| Element | Syntax | Meaning |
+| --- | --- | --- |
+| Literal character | any printable ASCII (32-126) | Matches that exact character |
+| Wildcard | `.` as a transition symbol | Matches any single character |
+| Empty string (lambda) | `\l` | Matches the empty string |
+| Escape sequence | `\n` `\\` `\*` `\.` `\+` | Literal newline, backslash, `*`, `.`, `+` |
+| Union | `e1 e2 +` | Matches `e1` or `e2` |
+| Concatenation | `e1 e2 .` | Matches `e1` followed by `e2` |
+| Kleene star | `e *` | Matches zero or more repetitions of `e` |
+| Tag definition | `NAME: EXPRESSION` | Names a token class built from the above |
 
-### Prerequisites
+A tag definition requires no space before the colon and exactly one space after it, and names must be unique. For example, the following define common categories:
 
-- **Python 3.8+** (tested on Python 3.8, 3.9, 3.10, 3.11)
-- **Operating System**: Windows, Linux, or macOS
+| Example tag | RPN expression | Recognizes |
+| --- | --- | --- |
+| `EQUALS` | `=` | A single `=` |
+| `EQ` | `= = .` | The two-character operator `==` |
+| `DIGIT` | `0 1 +` | A single `0` or `1` |
+| `BINARY` | `0 1 + *` | Any string of `0` and `1`, including empty |
 
-### Setup
+## Requirements
 
-No external dependencies are required. The project uses only Python standard library.
+- Python 3.10 or newer.
+- No external runtime dependencies (standard library only).
+- Optional development tooling (pytest, pytest-cov, ruff, mypy) is installable via the `dev` extra.
 
-```bash
-# Clone the repository
-git clone <repository-url>
-cd lexical-analyzer
+```powershell
+python -m pip install -e ".[dev]"
+```
 
-# Install (optional, for development)
-python setup.py install
+## Usage
 
-# Or simply run directly
+The driver is an interactive command interpreter. Start it from the repository root:
+
+```powershell
 python main.py
 ```
 
-## 🚀 Usage
+Define tags inline, then tokenize text or a file. Commands begin with `:`.
 
-### Running the Program
+| Command | Argument | Action |
+| --- | --- | --- |
+| `NAME: EXPRESSION` | — | Define a tag (token class) |
+| `:c` | file path | Load tag definitions from a file |
+| `:p` | text | Tokenize the given text |
+| `:d` | file path | Tokenize the contents of a file |
+| `:o` | file path | Redirect tokenizer output to a file |
+| `:l` | — | List current tag definitions |
+| `:a` | — | Print the formal definition of each automaton |
+| `:s` | file path | Save current tag definitions to a file |
+| `:q` | — | Exit |
 
-```bash
-# Using Python directly
-python main.py
+Example session that loads tag definitions and tokenizes an input file:
 
-# Or using Make
-make run
-```
-
-### Interactive Commands
-
-The program runs in interactive mode. You can define tags and execute commands:
-
-#### Defining Tags
-
-Tags are defined using the format: `TAGNAME: EXPRESSION`
-
-Where `EXPRESSION` is a regular expression in reverse Polish notation.
-
-**Example:**
-```
-INT: 01+2+3+4+5+6+7+8+9+01+2+3+4+5+6+7+8+9+*.
-VAR: ab.ba.+*
-SPACE:  *
-EQUALS: =
-```
-
-#### Available Commands
-
-| Command | Description | Example |
-|---------|-------------|---------|
-| `:p <text>` | Process and tokenize the input text | `:p x=1037` |
-| `:d <file>` | Process and tokenize a file | `:d input.txt` |
-| `:c <file>` | Load tag definitions from a file | `:c tags.lex` |
-| `:o <file>` | Set output file for results | `:o output.txt` |
-| `:l` | List all defined tags | `:l` |
-| `:a` | List formal definitions of all automata | `:a` |
-| `:s <file>` | Save current tags to a file | `:s tags.lex` |
-| `:q` | Quit the program | `:q` |
-
-### Example Session
-
-```
-INT: 01+2+3+4+5+6+7+8+9+01+2+3+4+5+6+7+8+9+*.
-[INFO] Tag 'INT' defined successfully
-VAR: ab.ba.+*
-[INFO] Tag 'VAR' defined successfully
-SPACE:  *
-[INFO] Tag 'SPACE' defined successfully
-EQUALS: =
-[INFO] Tag 'EQUALS' defined successfully
-:p x=1037
-VAR EQUALS INT
-:l
-[INFO] Tag definitions:
-  INT: 01+2+3+4+5+6+7+8+9+01+2+3+4+5+6+7+8+9+*.
-  VAR: ab.ba.+*
-  SPACE:  *
-  EQUALS: =
+```text
+:c tags.txt
+:d input.txt
 :q
-[INFO] Exiting program
 ```
 
-## 📝 Regular Expression Syntax
+You can also pipe a script of commands into the driver:
 
-### Operators
-
-- **Character**: Any ASCII character (codes 32-126) represents itself
-- **Union (`+`)**: `e1e2+` represents `L(e1) ∪ L(e2)`
-- **Concatenation (`.`)**: `e1e2.` represents `L(e1) · L(e2)`
-- **Kleene Star (`*`)**: `e*` represents `L(e)*`
-- **Lambda (`\l`)**: Represents the empty string `{λ}`
-- **Empty Language**: Empty expression represents `∅`
-
-### Escape Sequences
-
-| Escape | Character | ASCII Code |
-|--------|-----------|------------|
-| `\n` | Newline | 10 |
-| `\\` | Backslash | 92 |
-| `\*` | Asterisk | 42 |
-| `\.` | Period | 46 |
-| `\+` | Plus sign | 43 |
-| `\l` | Lambda (empty string) | - |
-
-### Examples
-
-- `ab.ba.+*` → `(ab + ba)*`
-- `01+2+3+4+5+6+7+8+9+01+2+3+4+5+6+7+8+9+*.` → `(0+1+2+...+9)(0+1+2+...+9)*` (integers)
-
-## 🧪 Testing
-
-Run the test suite:
-
-```bash
-# Using Make
-make test
-
-# Or directly with unittest
-python -m unittest discover -s test -p "test_*.py" -v
-
-# Or with pytest (if installed)
-pytest test/ -v
+```powershell
+Get-Content commands.txt | python main.py
 ```
 
-### Test Coverage
+## Project structure
 
-The test suite includes:
-- ✅ Regular expression parser tests
-- ✅ Tag definition parsing tests
-- ✅ Lexical analyzer tokenization tests
-- ✅ Command handler tests
-
-## 📁 Project Structure
-
-```
+```text
 lexical-analyzer/
+├── main.py                         # Entry point -> src.infrastructure.cli:main
 ├── src/
-│   ├── domain/              # Core business logic
-│   │   ├── __init__.py
-│   │   ├── automaton.py     # Finite automaton implementation
-│   │   ├── regex_parser.py  # Regular expression parser (RPN)
-│   │   └── tag.py           # Tag definition and parsing
-│   ├── application/         # Use cases and application logic
-│   │   ├── __init__.py
-│   │   ├── lexer.py         # Main lexical analyzer
-│   │   └── command_handler.py  # Command processing
-│   └── infrastructure/      # External interfaces
-│       ├── __init__.py
-│       └── cli.py           # Command-line interface
-├── test/                    # Test suite
-│   ├── __init__.py
-│   ├── test_regex_parser.py
-│   ├── test_tag.py
-│   ├── test_lexer.py
-│   └── test_command_handler.py
-├── main.py                  # Entry point
-├── Makefile                 # Build system
-├── setup.py                 # Python package setup
-├── requirements.txt         # Dependencies (none required)
-├── docs/                    # Documentation
-│   └── project-specification.pdf  # Project specification document
-└── README.md                # This file
+│   ├── domain/
+│   │   ├── automaton.py            # State and FiniteAutomaton (NFA) with epsilon-closure matching
+│   │   ├── regex_parser.py         # RPN regex -> NFA (union, concat, star, escapes)
+│   │   └── tag.py                  # Tag (named automaton) and tag-definition parser
+│   ├── application/
+│   │   ├── lexer.py                # LexicalAnalyzer: longest-match tokenization, overlap check
+│   │   └── command_handler.py      # Tag/file management and tokenization orchestration
+│   └── infrastructure/
+│       └── cli.py                  # Interactive command interpreter
+├── test/                           # pytest suite
+├── docs/project-specification.pdf  # Original assignment specification
+├── pyproject.toml                  # Packaging, ruff, mypy, pytest/coverage config
+├── Makefile                        # run / test / install / format / lint helpers
+└── requirements.txt
 ```
 
-## ⚠️ Error Handling
+## License
 
-The program provides three types of messages:
-
-- **[INFO]**: Informational messages (successful operations)
-- **[WARNING]**: Warnings (overlaps, invalid but recoverable situations)
-- **[ERROR]**: Errors (invalid input, file not found, tokenization failures)
-
-### Common Error Scenarios
-
-1. **Invalid Tag Definition**: Missing colon, incorrect spacing, invalid regex
-2. **Duplicate Tag Name**: Attempting to define a tag with an existing name
-3. **Tokenization Failure**: Input cannot be fully tokenized with available tags
-4. **File Errors**: File not found, permission errors, etc.
-
-## 🔬 Algorithm Details
-
-### Longest Match Strategy
-
-When tokenizing input, the analyzer:
-1. Tries all tags at the current position
-2. Selects the tag that matches the longest prefix
-3. If multiple tags match the same length, selects the first defined tag
-4. Advances the position and repeats
-
-### Overlap Detection
-
-The system detects when two tags can match the same strings and warns the user. During tokenization, priority is given to the first defined tag when overlaps occur.
-
-### Automaton Construction
-
-The system uses **Thompson's construction algorithm** to build NFAs from regular expressions:
-- Single characters create simple two-state automata
-- Union operations create branching with epsilon transitions
-- Concatenation connects automata sequentially
-- Kleene star creates loops with epsilon transitions
-
-## 📚 Documentation
-
-The complete project specification is available in the repository:
-
-**Document**: [`docs/project-specification.pdf`](docs/project-specification.pdf)
-
-This document contains:
-- Complete technical specification
-- Tag definition language syntax
-- Command reference
-- Examples and use cases
-- Evaluation criteria
-
-## 👥 Contributors
-
-- **[@fabricioguidine](https://github.com/fabricioguidine)**
-- **[@DeboraIRDuarte](https://github.com/DeboraIRDuarte)**
-- **Guilherme**
-- **Juarez**
-
-## 🎓 Course Information
-
-**Course**: Aspectos Teóricos da Computação (DCC146)  
-**Institution**: Departamento de Ciência da Computação - UFJF  
-**Professor**: Prof. Dr. Gleiph Ghiotto Lima de Menezes  
-**Semester**: 2021-1 (ERE - Ensino Remoto Emergencial)
-
-## 📄 License
-
-See [LICENSE](LICENSE) file for details.
+Released under the [MIT License](LICENSE).
